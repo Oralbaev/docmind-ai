@@ -1,5 +1,29 @@
-{$SITE_ADDRESS} {
-    encode zstd gzip
+{
+	log {
+		level WARN
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+			}
+		}
+	}
+}
 
-    reverse_proxy frontend:8080
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	log {
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+			}
+		}
+	}
+
+	reverse_proxy waf:8080
 }
