@@ -35,7 +35,10 @@ def test_batch_embedding_returns_vectors_in_order():
     result = asyncio.run(service.embed_documents(["first", "second"]))
 
     assert result == vectors
-    assert models.calls[0]["contents"] == ["first", "second"]
+    assert [
+        content.parts[0].text
+        for content in models.calls[0]["contents"]
+    ] == ["first", "second"]
 
 
 def test_batch_embedding_rejects_invalid_response_size():
