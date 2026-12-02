@@ -1,0 +1,16 @@
+# Local Linux/systemd test stack. Run via scripts/test_lab12.py.
+services:
+  api:
+    image: docmind-api:lab12-local
+    build: .
+  migrate:
+    image: docmind-api:lab12-local
+  frontend:
+    image: docmind-frontend:lab12-local
+    build: ./frontend
+  caddy:
+    ports: !override
+      - "127.0.0.1:18080:80"
+  grafana:
+    ports: !override
+      - "127.0.0.1:13000:3000"

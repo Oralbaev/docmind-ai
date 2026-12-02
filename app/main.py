@@ -1,11 +1,13 @@
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.core.config import settings
 from app.core.middleware import RequestSecurityMiddleware
+from app.core.observability import ObservabilityMiddleware, registry
 from app.routers.documents import router as documents_router
 from app.routers.rag import router as rag_router
 from app.routers.auth import router as auth_router
@@ -38,6 +40,7 @@ if settings.cors_allowed_origins.strip():
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
     )
+app.add_middleware(ObservabilityMiddleware)
 
 app.include_router(documents_router)
 app.include_router(rag_router)
@@ -65,3 +68,8 @@ async def database_health(
 async def readiness_check(db: AsyncSession = Depends(get_db)):
     await db.execute(text("SELECT 1"))
     return {"status": "ready"}
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)

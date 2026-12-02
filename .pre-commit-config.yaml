@@ -1,10 +1,11 @@
-
 repos:
   - repo: local
     hooks:
       - id: semgrep-security
         name: Semgrep Security Scan
         entry: semgrep scan --config p/python --config p/security-audit --error --metrics=off
-        language: system
+        language: python
+        additional_dependencies:
+          - semgrep==1.184.0
         types: [python]
         pass_filenames: true
