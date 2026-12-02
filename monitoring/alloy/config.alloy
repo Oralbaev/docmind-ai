@@ -1,0 +1,126 @@
+loki.source.journal "containers" {
+  max_age       = "72h"
+  relabel_rules = loki.relabel.containers.rules
+  forward_to    = [loki.process.containers.receiver]
+}
+
+loki.relabel "containers" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal_container_tag"]
+    regex         = "docmind-(api|caddy|waf)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__journal_container_tag"]
+    regex         = "docmind-(api|caddy|waf)"
+    target_label  = "source"
+  }
+}
+
+loki.process "containers" {
+  forward_to = [loki.write.local.receiver]
+
+  stage.match {
+    selector = "{source=\"api\"} != \"\\\"event\\\": \\\"request.completed\\\"\""
+    action   = "drop"
+  }
+
+  stage.match {
+    selector = "{source=\"caddy\"} != \"http.log.access.\""
+    action   = "drop"
+  }
+
+  // Native audit section A contains the timestamp, generated ID and bridge
+  // addresses. Keep only the generated ID. Drop section delimiters and startup logs.
+  stage.match {
+    selector = "{source=\"waf\"} |~ \"^\\\\[[^\\\\]]+\\\\] [a-f0-9]{32} [0-9.]+ [0-9]+ [0-9.]+ [0-9]+$\""
+
+    stage.regex {
+      expression = `^\[[^\]]+\] (?P<request_id>[a-f0-9]{32}) `
+    }
+
+    stage.template {
+      source   = "event"
+      template = `{"event":"waf.detected","request_id":"{{ .request_id }}"}`
+    }
+
+    stage.output {
+      source = "event"
+    }
+  }
+
+  stage.match {
+    selector = "{source=\"waf\"} !~ \"^\\\\{\\\"event\\\":\\\"waf\\\\.(blocked|detected)\\\",\\\"request_id\\\":\\\"[a-f0-9]{32}\\\"(,\\\"status\\\":403)?\\\\}$\""
+    action   = "drop"
+  }
+}
+
+loki.source.journal "os" {
+  max_age       = "72h"
+  labels        = { source = "os" }
+  relabel_rules = loki.relabel.os.rules
+  forward_to    = [loki.process.os.receiver]
+}
+
+loki.relabel "os" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit", "__journal__transport", "__journal_syslog_identifier"]
+    regex         = "(docker\\.service|systemd-networkd\\.service|systemd-resolved\\.service|systemd-journald\\.service);.*;.*|.*;kernel;.*|.*;.*;docmind-lab12-os"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__journal_container_id"]
+    regex         = ".+"
+    action        = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "docker\\.service|systemd-networkd\\.service|systemd-resolved\\.service|systemd-journald\\.service"
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal__transport"]
+    regex         = "(kernel)"
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    regex         = "(docmind-lab12-os)"
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    regex         = "(emerg|alert|crit|error|warning|notice|info|debug)"
+    target_label  = "priority"
+  }
+}
+
+loki.process "os" {
+  forward_to = [loki.write.local.receiver]
+
+  // System messages can include user data and command lines. Store only metadata.
+  stage.template {
+    source   = "event"
+    template = `{"event":"os.journal","unit":"{{ .unit }}","priority":"{{ .priority }}"}`
+  }
+
+  stage.output {
+    source = "event"
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

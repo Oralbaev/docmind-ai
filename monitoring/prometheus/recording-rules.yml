@@ -1,0 +1,13 @@
+groups:
+  - name: docmind-http
+    rules:
+      - record: docmind:http_requests:rate5m
+        expr: |
+          sum(rate(docmind_http_requests_total{route!~"/health|/health/db|/ready"}[5m]))
+          or 0 * sum(up{job="docmind-api"} == 1)
+      - record: docmind:http_errors:ratio5m
+        expr: |
+          (
+            sum(rate(docmind_http_requests_total{status=~"5..",route!~"/health|/health/db|/ready"}[5m]))
+            or 0 * docmind:http_requests:rate5m
+          ) / clamp_min(docmind:http_requests:rate5m, 1e-9)

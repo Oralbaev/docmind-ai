@@ -4,9 +4,6 @@ import re
 import time
 import uuid
 from collections import defaultdict, deque
-from time import perf_counter
-
-import structlog
 
 
 class RequestSecurityMiddleware:
@@ -81,26 +78,7 @@ class RequestSecurityMiddleware:
                 message["headers"].append((b"x-request-id", request_id.encode("ascii")))
             await send(message)
 
-        started = perf_counter()
-        status_code = 500
-
-        async def capture_status(message):
-            nonlocal status_code
-            if message["type"] == "http.response.start":
-                status_code = message["status"]
-            await send_with_id(message)
-
-        try:
-            await self.app(scope, receive, capture_status)
-        finally:
-            structlog.get_logger("docmind.http").info(
-                "request.completed",
-                request_id=request_id,
-                method=scope.get("method"),
-                path=path,
-                status_code=status_code,
-                duration_ms=round((perf_counter() - started) * 1000, 1),
-            )
+        await self.app(scope, receive, send_with_id)
 
     @staticmethod
     async def _reject(send, status_code: int, detail: str) -> None:
